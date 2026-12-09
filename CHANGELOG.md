@@ -14,7 +14,7 @@ another brand, uses the editor too and links to the same URL.
 
 ---
 
-## 9 December 2026 — editing comments
+## 9 December 2026 — `273ff00` — editing comments
 
 - **Comments can be edited.** Edit on any open comment's card (or double-click its
   note) turns the note into a text box in place: ⌘↵ / Save, Esc / Cancel, Undo
