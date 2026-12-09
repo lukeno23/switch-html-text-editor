@@ -14,6 +14,21 @@ another brand, uses the editor too and links to the same URL.
 
 ---
 
+## 9 December 2026 — editing comments
+
+- **Comments can be edited.** Edit on any open comment's card (or double-click its
+  note) turns the note into a text box in place: ⌘↵ / Save, Esc / Cancel, Undo
+  afterwards. An empty note is refused and points to Remove. ⌘S inside the box saves
+  the edit and the document together. Answered comments are reopened before editing.
+  Removing a comment already existed, with Undo.
+- **Fixed: unsaved comment changes were lost when Claude changed the file.** "Load
+  the new version and keep my changes" carried only brand-new comments; a reworded
+  note or a removed comment on one already in the file was dropped. Both now carry
+  across, and if Claude answered a comment you then reworded, the message says so.
+  The page also no longer reloads underneath a comment being edited.
+
+---
+
 ## 26 November 2026 — `0411e91` — review panel, safe round trip, find and replace
 
 A full re-test against 44 real documents (node) and 12 in the browser — including a

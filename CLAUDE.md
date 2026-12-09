@@ -155,6 +155,12 @@ covers everything editing can't: restructuring, tone, claims to check.
   `<strong>`, so users hit this constantly — don't quietly drop the hint. Every
   path that rejects a selection must also clear `pendingSelection`, or a stale one
   could be committed against the wrong text.
+- **Editing a comment** happens in its card (`startEditing()` / `commitEditing()`).
+  The draft lives in `editing`, not only in the textarea, and `renderComments()`
+  restores focus and caret, because the panel redraws on every keystroke in the
+  document. Only open comments are editable: an answered one was answered against
+  its old wording, so it is reopened first. The box stops key events reaching the
+  editor's shortcuts, and ⌘S there commits the edit before saving.
 - Only the fields in `PERSISTED` reach the file; `range` and `resolved` are
   working state. `dirty()` covers edits *and* comment changes, so reopening a
   file that already has comments is correctly not dirty.
@@ -276,7 +282,11 @@ work.
   Edits are re-applied by the text they replaced (`was`), at the same ordinal among
   identical runs, through the normal `reconcile()` path; edits whose text Claude
   changed go to `lostEdits` and are listed under Changes, never guessed. New
-  (unsaved) comments are appended; pending deletions are reported, not re-applied.
+  (unsaved) comments are appended; reworded notes and removals of comments that
+  were already in the file are re-applied by id (since 9 Dec — before that they
+  were silently lost); pending deletions are reported, not re-applied.
+- No reload happens while the composer or a comment edit box is open
+  (`editing`), so nothing half-typed is thrown away.
 - `save()` never writes over a changed file. It shows the same banner instead.
 - "Copy brief for Claude" saves first, because the brief says the comments are in
   the file.
@@ -442,7 +452,7 @@ For UI work, serve the folder (`.claude/launch.json` defines the `editor` config
 on port 8765) — ES modules won't load from `file://`. `window.__hep` exposes
 `load()`, `state()`, `type()`, `comment()`, `comments()`, `deleteAt()`,
 `deletions()`, `restoreAll()`, `setZoom()`, `build()`, `save()`, `find()`,
-`replaceAll()`, `checkDisk()`, `goToSlide()` and `openPanel()`.
+`replaceAll()`, `checkDisk()`, `goToSlide()`, `openPanel()` and `editComment()`.
 
 **Testing save in place without a file picker:** the in-app browser has no
 `showOpenFilePicker`, but `navigator.storage.getDirectory()` (OPFS) hands out real

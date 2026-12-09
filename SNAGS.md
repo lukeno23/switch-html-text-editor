@@ -4,6 +4,17 @@ Running list of known issues and things deliberately left out. Newest first.
 
 ## Fixed
 
+### Unsaved changes to existing comments were lost when Claude changed the file
+*Found and fixed 9 Dec 2026, while adding comment editing.* Carrying unsaved work
+onto a newer version brought across only comments that were not in the file yet.
+A reworded note, or a removal, on a comment that WAS in the file came back as it
+had been, silently. It went unnoticed because until comments could be edited, the
+only such change was Remove. Changes are now worked out against the comments as
+loaded (`loadedReviewJSON`) and applied by id, which Claude keeps when it answers.
+If Claude answered a comment the user then reworded, the answer is kept and the
+message says so, rather than guessing which should win. Separately, the watched-file
+reload now waits while a comment is being edited, as it already did for the composer.
+
 ### Save overwrote whatever had changed on disk since the file was opened
 *Found and fixed 26 Nov 2026, by simulating the intended round trip.* The editor
 kept the source it loaded and wrote that, plus the user's edits, on save. The

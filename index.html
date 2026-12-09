@@ -854,6 +854,27 @@ body.panel-open #findbar { right: calc(var(--panel-w) + 16px); }
   padding: 8px 10px;
 }
 #composer textarea:focus { outline: none; border-color: var(--possible-purple); }
+
+/* Editing a comment in place, in its own card. */
+.card textarea.edit-note {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--misty-mint);
+  background: rgba(0, 0, 0, .25);
+  border: 1px solid var(--possible-purple);
+  border-radius: 5px;
+  padding: 7px 9px;
+}
+.card textarea.edit-note:focus { outline: none; box-shadow: 0 0 0 2px rgba(210, 190, 255, .35); }
+.card .edit-row { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+.card .edit-row .hint { flex: 1; font-size: 11px; color: rgba(237, 244, 237, .5); }
+.card .edit-row button { padding: 4px 11px; font-size: 12px; }
+.card.editing { box-shadow: 0 0 0 2px var(--possible-purple); }
 #composer .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 9px; }
 #composer .row .spacer { flex: 1; }
 
@@ -1042,6 +1063,7 @@ let quietReady = false;        // the next reload is our own, so skip the "ready
 let lastReadiness = { matched: 0, skipped: [] };
 let lastFidelity = null;
 let showEdits = true;
+let editing = null;           // { id, draft } while a comment's note is being edited
 let lostEdits = [];          // edits that couldn't be carried onto a newer version
 let saving = false;
 
@@ -1260,6 +1282,7 @@ async function load(file, h, { text: given = null, view = null, carry = null } =
   pendingCarry = carry;
   quietReady = sameFile;
   if (!carry) lostEdits = [];
+  editing = null;
 
   // Comments already in the file come back as they were left.
   deletions = [];
@@ -2845,6 +2868,9 @@ function emptyState(head, body) {
 
 function renderComments() {
   const list = $('commentList');
+  // A redraw must not cost the user what they are typing in an edit box.
+  const box = document.activeElement?.classList?.contains('edit-note') ? document.activeElement : null;
+  const caret = box ? [box.selectionStart, box.selectionEnd] : null;
   list.innerHTML = '';
   const open = comments.filter(isOpen);
   const answered = comments.filter((c) => !isOpen(c));
@@ -2875,14 +2901,16 @@ function renderComments() {
       lastGroup = group;
     }
 
+    const isEditing = editing?.id === c.id;
     const card = el('div', 'card'
       + (answeredNow ? (c.status === 'declined' ? ' declined' : ' done') : '')
-      + (c.resolved ? ' clickable' : ''));
+      + (c.resolved && !isEditing ? ' clickable' : '')
+      + (isEditing ? ' editing' : ''));
     card.dataset.id = c.id;
-    if (c.resolved) {
+    if (c.resolved && !isEditing) {
       card.tabIndex = 0;
       card.onclick = () => { focusCard(c.id, { scroll: false }); reveal(c.range); };
-      card.onkeydown = (e) => { if (e.key === 'Enter') card.onclick(); };
+      card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) card.onclick(); };
     }
 
     const meta = el('div', 'meta');
@@ -2891,7 +2919,20 @@ function renderComments() {
       ? el('span', `status ${c.status === 'declined' ? 'declined' : 'done'}`, c.status === 'declined' ? 'Left as is' : 'Done')
       : saved.has(c.id) ? el('span', 'status open', 'Open') : el('span', 'status unsaved', 'Not saved yet');
     meta.append(status);
-    card.append(meta, el('div', 'note', c.note), el('div', 'quote', `“${c.quote}”`));
+
+    if (isEditing) {
+      card.append(meta, editBox(c, caret), el('div', 'quote', `“${c.quote}”`));
+      list.append(card);
+      continue;
+    }
+
+    const note = el('div', 'note', c.note);
+    // Double-clicking the note is the quick way in, for an open comment.
+    if (!answeredNow) {
+      note.title = 'Double-click to edit';
+      note.ondblclick = (e) => { e.stopPropagation(); startEditing(c); };
+    }
+    card.append(meta, note, el('div', 'quote', `“${c.quote}”`));
 
     if (answeredNow) {
       const reply = el('div', `reply${c.response ? '' : ' none'}`);
@@ -2909,6 +2950,9 @@ function renderComments() {
 
     const actions = el('div', 'actions');
     if (c.resolved) actions.append(linkBtn('Show', () => reveal(c.range)));
+    // Only open comments are edited: an answered one was answered against its
+    // note as it stood, so it is reopened first — which says the request changed.
+    if (!answeredNow) actions.append(linkBtn('Edit', () => startEditing(c)));
     if (answeredNow) {
       // Reopening puts a thread back on Claude's list without retyping it.
       actions.append(linkBtn('Reopen', () => {
@@ -2930,6 +2974,77 @@ function renderComments() {
     card.append(actions);
     list.append(card);
   }
+}
+
+/*
+ * Edit a comment's note in place. The draft lives in `editing`, not just in the
+ * textarea, so a redraw of the panel (a save, a layout check) never loses it, and
+ * the file is never reloaded underneath an edit in progress (see checkDisk).
+ */
+function startEditing(c) {
+  if (!isOpen(c)) return;
+  editing = { id: c.id, draft: c.note };
+  hideCommentAffordances();
+  openPanel('comments');
+  renderComments();
+  const ta = document.querySelector('#commentList textarea.edit-note');
+  if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  focusCard(c.id);
+}
+
+function editBox(c, caret) {
+  const wrap = el('div');
+  const ta = el('textarea', 'edit-note');
+  ta.value = editing.draft;
+  ta.setAttribute('aria-label', 'Edit comment');
+  ta.oninput = () => { editing.draft = ta.value; };
+  ta.onclick = (e) => e.stopPropagation();
+  ta.onkeydown = (e) => {
+    e.stopPropagation(); // the editor's own shortcuts must not act on this box
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === 'Escape') { e.preventDefault(); cancelEditing(); }
+    else if (mod && e.key === 'Enter') { e.preventDefault(); commitEditing(c); }
+    else if (mod && e.key.toLowerCase() === 's') {
+      // Save the document WITH the edit, not without it.
+      e.preventDefault();
+      if (commitEditing(c)) save();
+    }
+  };
+  const row = el('div', 'edit-row');
+  row.append(el('span', 'hint', '⌘↵ to save · Esc to cancel'));
+  const cancel = el('button', '', 'Cancel');
+  cancel.onclick = (e) => { e.stopPropagation(); cancelEditing(); };
+  const ok = el('button', 'primary', 'Save');
+  ok.onclick = (e) => { e.stopPropagation(); commitEditing(c); };
+  row.append(cancel, ok);
+  wrap.append(ta, row);
+  if (caret) requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(caret[0], caret[1]); });
+  return wrap;
+}
+
+function cancelEditing() {
+  const id = editing?.id;
+  editing = null;
+  renderComments();
+  document.querySelector(`#commentList .card[data-id="${CSS.escape(String(id))}"]`)?.focus();
+}
+
+// Returns true when the comment ends up saved (changed or not), false when not.
+function commitEditing(c) {
+  const v = (editing?.draft ?? '').trim();
+  if (!v) {
+    toast('A comment needs a note. To delete it, use Remove instead.', true);
+    document.querySelector('#commentList textarea.edit-note')?.focus();
+    return false;
+  }
+  editing = null;
+  if (v === c.note) { renderComments(); return true; }
+  const before = c.note;
+  c.note = v;
+  renderAll();
+  focusCard(c.id);
+  toast('Comment updated.', false, { label: 'Undo', run: () => { c.note = before; renderAll(); } });
+  return true;
 }
 
 function clearAnswered() {
@@ -3595,7 +3710,7 @@ async function checkDisk() {
   try {
     const f = await changedOnDisk();
     if (!f) return;
-    if (!dirty() && !$('composer').classList.contains('show')) {
+    if (!dirty() && !$('composer').classList.contains('show') && !editing) {
       await reloadFromDisk(false);
       toast('Updated — this file was changed outside the editor, probably by Claude.');
     } else if (f.lastModified !== dismissedFor) {
@@ -3642,6 +3757,14 @@ async function reloadFromDisk(carry) {
           title: titleRun && index === titleRun.index };
       }),
       comments: comments.filter((c) => !savedIds.has(c.id)),
+      // Unsaved changes to comments that ARE in the file: a reworded note, or a
+      // removal. Matched by id, since Claude keeps ids when it answers.
+      notes: (() => {
+        const was = new Map(JSON.parse(loadedReviewJSON).map((c) => [c.id, c.note]));
+        return comments.filter((c) => was.has(c.id) && was.get(c.id) !== c.note)
+          .map((c) => ({ id: c.id, note: c.note }));
+      })(),
+      removed: [...savedIds].filter((id) => !comments.some((c) => c.id === id)),
       deletions: deletions.map((d) => d.text),
     };
   }
@@ -3666,6 +3789,15 @@ function applyCarry(keep) {
   }
   lostEdits = lost.filter((e) => e.now.trim());
   if (lostEdits.length) openPanel('changes');
+  const removed = new Set(keep.removed || []);
+  comments = comments.filter((c) => !removed.has(c.id));
+  const answeredMeanwhile = [];
+  for (const { id, note } of keep.notes || []) {
+    const c = comments.find((x) => x.id === id);
+    if (!c) continue;
+    c.note = note;
+    if (!isOpen(c)) answeredMeanwhile.push(c);
+  }
   for (const c of keep.comments) comments.push({ ...c, id: nextCommentId++ });
   sortComments();
   resolveComments(frame.contentDocument);
@@ -3675,14 +3807,21 @@ function applyCarry(keep) {
   const all = keep.edits.length;
   if (kept) bits.push(kept === all ? `kept ${all === 1 ? 'your edit' : `all ${all} of your edits`}` : `kept ${kept} of your ${all} edits`);
   if (keep.comments.length) bits.push(`kept ${keep.comments.length} new comment${keep.comments.length === 1 ? '' : 's'}`);
+  const n = (keep.notes || []).length;
+  if (n) bits.push(`kept ${n} reworded comment${n === 1 ? '' : 's'}`);
+  if (removed.size) bits.push(`kept ${removed.size} removal${removed.size === 1 ? '' : 's'}`);
   let msg = `${bits.join(', ')}.`;
+  if (answeredMeanwhile.length) {
+    msg += ` Claude had already answered ${answeredMeanwhile.map(commentWhere).join(', ')} before you reworded it — `
+      + 'Reopen it if it still needs work.';
+  }
   if (lost.length) {
     msg += ` ${lost.length} edit${lost.length === 1 ? '' : 's'} couldn’t be placed because that text has changed — `
       + lost.map((e) => `“${e.now.slice(0, 60)}”`).join('; ') + ' (also in the browser console).';
     console.info('Edits that could not be carried across:', lost);
   }
   if (keep.deletions.length) msg += ` ${keep.deletions.length} pending deletion${keep.deletions.length === 1 ? '' : 's'} will need redoing.`;
-  toast(msg, lost.length > 0 || keep.deletions.length > 0);
+  toast(msg, lost.length > 0 || keep.deletions.length > 0 || answeredMeanwhile.length > 0);
 }
 
 /* ---------------------------------------------------------- find and replace */
@@ -3967,6 +4106,17 @@ window.__hep = {
     return false;
   },
   comments: () => persistable(comments),
+  // Edit the note of comment `id` through the real edit box.
+  editComment: (id, note) => {
+    const c = comments.find((x) => x.id === id);
+    if (!c || !isOpen(c)) return false;
+    startEditing(c);
+    const ta = document.querySelector('#commentList textarea.edit-note');
+    ta.value = note;
+    ta.dispatchEvent(new Event('input'));
+    document.querySelector('#commentList .edit-row button.primary').click();
+    return true;
+  },
   deletions: () => deletions.map((d) => ({ id: d.id, noun: d.noun, kind: d.kind, page: d.page, text: d.text })),
   // Queue a deletion from the nth editable text node, exercising the real path.
   deleteAt: (n, which = 'block') => {

@@ -74,6 +74,12 @@ paragraph to restructure, a tone problem — select the text and click **Comment
 (or press ⌘K). A selection can run across bold and plain text, as long as it stays
 within one paragraph. Click highlighted text in the document to jump to its comment.
 
+To change a comment, click **Edit** on its card (or double-click the note): it
+becomes a text box right there — ⌘↵ or **Save** keeps it, Esc or **Cancel** leaves
+it, and Undo puts the old wording back. **Remove** deletes a comment, also with
+Undo. A comment Claude has already answered is reopened first, because its answer
+was to the old wording.
+
 Comments are stored in the file itself, in one marker-delimited HTML comment
 before `</body>`:
 
